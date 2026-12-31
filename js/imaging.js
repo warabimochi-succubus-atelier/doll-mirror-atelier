@@ -26,7 +26,7 @@ function gray(img) {
 // ---------------- 輪郭（エッジ） ----------------
 
 /**
- * 画像の輪郭を白い線（透明な背景）の画像にする。前回の撮影画像の輪郭表示と、ミラーの「輪郭のみ」で共通に使う
+ * 画像の輪郭を白い線（透明な背景）の画像にする。前回の撮影画像の輪郭表示に使う
  * @returns {HTMLCanvasElement} 長辺 1280px 以下の画像（表示時に元の大きさへ引き伸ばす）
  */
 export function edgeMask(src) {
@@ -122,69 +122,6 @@ export function lineColorFor(src, rect) {
   const n = d.length / 4, head = lab(sum.map((v) => v / n));
   if (deltaE(lab(hexRgb(LINE_BASE)), head) >= LINE_MIN_DE) return LINE_BASE;
   return LINE_FALLBACK.reduce((best, col) => (deltaE(lab(hexRgb(col)), head) > deltaE(lab(hexRgb(best)), head) ? col : best));
-}
-
-// ---------------- 白い紙を透明にする（下書き） ----------------
-
-const PAPER_BLOCKS = 12;    // 紙の明るさを調べる区画の数（長辺）
-const PAPER_FLOOR = 0.6;    // 区画の明るさの下限（画像全体の紙の明るさに対する比。濃く塗った広い所を紙とみなさないため）
-/**
- * 紙の白を透明にする（data を書き換える）。濃い線ほど不透明にし、混ざっている紙の白を色から抜く。
- * 紙の写真は照明でむらができるため、紙の明るさは区画ごとに求め、間をなめらかにつなぐ
- * @param {Uint8ClampedArray} data RGBA
- */
-export function whiteToAlpha(data, w, h) {
-  const size = Math.max(w, h) / PAPER_BLOCKS, nx = Math.max(1, Math.round(w / size)), ny = Math.max(1, Math.round(h / size));
-  const hist = new Uint32Array(nx * ny * 256), all = new Uint32Array(256);
-  const bx = (x) => Math.min(nx - 1, Math.floor((x * nx) / w)), by = (y) => Math.min(ny - 1, Math.floor((y * ny) / h));
-  for (let y = 0; y < h; y += 2) {
-    for (let x = 0; x < w; x += 2) {
-      const i = (y * w + x) * 4;
-      if (data[i + 3] < 128) continue; // 透明な所は紙ではない
-      const v = Math.min(data[i], data[i + 1], data[i + 2]);
-      hist[(by(y) * nx + bx(x)) * 256 + v]++; all[v]++;
-    }
-  }
-  // 明るい方から 10% の所の値を、紙の明るさとする
-  const bright = (a, o) => {
-    let n = 0, acc = 0;
-    for (let v = 0; v < 256; v++) n += a[o + v];
-    if (!n) return 0;
-    for (let v = 255; v > 0; v--) { acc += a[o + v]; if (acc >= n * 0.1) return v; }
-    return 0;
-  };
-  const top = Math.max(1, bright(all, 0));
-  const paper = Float32Array.from({ length: nx * ny }, (_, k) => Math.max(bright(hist, k * 256), top * PAPER_FLOOR));
-  for (let y = 0; y < h; y++) {
-    const gy = clamp(((y + 0.5) * ny) / h - 0.5, 0, ny - 1), y0 = Math.floor(gy), y1 = Math.min(ny - 1, y0 + 1), ty = gy - y0;
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      if (!data[i + 3]) continue;
-      const gx = clamp(((x + 0.5) * nx) / w - 0.5, 0, nx - 1), x0 = Math.floor(gx), x1 = Math.min(nx - 1, x0 + 1), tx = gx - x0;
-      const p = (paper[y0 * nx + x0] * (1 - tx) + paper[y0 * nx + x1] * tx) * (1 - ty) + (paper[y1 * nx + x0] * (1 - tx) + paper[y1 * nx + x1] * tx) * ty;
-      const a = 1 - Math.min(data[i], data[i + 1], data[i + 2]) / p; // 紙からの暗さ・色の濃さ
-      // 紙のざらつき（差が 6% まで）は消し、差が 30% 以上なら不透明にする
-      const k = clamp((a - 0.06) / 0.24, 0, 1);
-      if (k > 0) for (let c = 0; c < 3; c++) data[i + c] = (data[i + c] - p * (1 - k)) / k;
-      data[i + 3] *= k;
-    }
-  }
-}
-/** 白い紙を透明にした画像を作る */
-export function withoutPaper(src) {
-  const c = canvas(src.width, src.height), x = ctx2d(c, { willReadFrequently: true });
-  x.drawImage(src, 0, 0);
-  const img = x.getImageData(0, 0, c.width, c.height);
-  whiteToAlpha(img.data, c.width, c.height);
-  x.putImageData(img, 0, 0);
-  return c;
-}
-/** 透明な所を白で埋めた画像を作る（背景が透明な下絵からも、輪郭を取り出せるように） */
-export function onWhite(src) {
-  const c = canvas(src.width, src.height), x = ctx2d(c);
-  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-  x.drawImage(src, 0, 0);
-  return c;
 }
 
 // ---------------- 鮮明さ（ピンぼけ・ブレ）・照明の左右差 ----------------

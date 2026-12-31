@@ -14,9 +14,7 @@ export const DEFAULTS = {
   fps: 15,         // カメラの映像の1秒あたりのコマ数（15 / 30。少ないほど端末が熱くなりにくい）
   edgeAlpha: 40,   // 前回の撮影画像の輪郭表示の透明度（%。0：不透明、100：完全に透明）
   mirrorAlpha: 0,  // ミラーの透明度（%）
-  mirrorMode: 'img', // ミラーの表示方法：'img' 画像 / 'edge' 輪郭のみ
   draftAlpha: 50,  // 下書きの透明度（%）
-  draftMode: 'img', // 下書きの表示方法：'img' 画像 / 'edge' 輪郭のみ / 'clear' 白を透明
   // 案内の表示済み
   firstRunDone: false,
   camIntroDone: false,
@@ -29,6 +27,8 @@ function load() {
     delete v.eyeY; delete v.spacing; delete v.guideZoom;
     // 輪郭の線の色は自動で決めるようになったため使わない
     delete v.lineColor;
+    // 輪郭のみ・白を透明の表示方法は廃止したため使わない
+    delete v.mirrorMode; delete v.draftMode;
     return { ...structuredClone(DEFAULTS), ...v, assist: { ...DEFAULTS.assist, ...(v.assist || {}) } };
   } catch {
     return structuredClone(DEFAULTS);

@@ -189,21 +189,19 @@
           </div>
           <!-- 撮影：どの表示からでも今の映像を撮影し、撮影画像の表示にする（メイクを進めた後に押すため、パネルの上のほうに置く） -->
           <div class="row">
+            <!-- 実物の色と形を、重ねた画像無しで確かめる（戻し忘れないよう、押している間だけ。下書きと同じ） -->
+            <button class="btn btn-l grow hold" id="btn-m-hide" title="押している間だけ重ねた画像を隠す">押して隠す</button>
             <button class="btn btn-l grow" id="btn-shot">今の映像を撮影</button>
           </div>
-          <!-- 透明度はよく変えるため、表示方法より上に置く（小さい画面でもスクロールせずに見えるように）。
+          <!-- 透明度はよく変えるため、小さい画面でもスクロールせずに見える所に置く。
                0% と透明度を上げたときの使い分けの説明はマニュアルに置き、パネルには出し続けない -->
           <div class="row">
             <span class="lbl">透明度</span>
             <input type="range" min="0" max="100" id="m-alpha" aria-label="透明度">
             <span class="val mono" id="m-alpha-v"></span>
           </div>
-          <div class="row">
-            <span class="lbl">表示方法</span>
-            <div class="seg" id="m-mode"><button data-v="img">画像</button><button data-v="edge">輪郭のみ</button></div>
-          </div>
-          <!-- ライブ・撮影画像・仮置きでパネルの高さ（＝映像の高さ）を変えないよう、表示によって出し入れする説明・注意は置かない。
-               ライブで「輪郭のみ」を押したときはトーストで知らせる（仮置きで覆われる側の修正が映らないことは知らせない。仕様書 v0.79） -->
+          <!-- ライブ・撮影画像・仮置きでパネルの高さ（＝映像の高さ）を変えないよう、表示によって出し入れする説明・注意は置かない
+               （仮置きで覆われる側の修正が映らないことは知らせない。仕様書 v0.79） -->
         </div>
 
         <!-- 下書き：端末の画像を選び、カメラ映像に半透明で重ねる -->
@@ -220,10 +218,6 @@
               <span class="lbl">透明度</span>
               <input type="range" min="0" max="100" id="d-alpha" aria-label="下書きの透明度">
               <span class="val mono" id="d-alpha-v"></span>
-            </div>
-            <div class="row">
-              <span class="lbl">表示方法</span>
-              <div class="seg" id="d-mode"><button data-v="img">画像</button><button data-v="edge">輪郭のみ</button><button data-v="clear">白を透明</button></div>
             </div>
           </div>
           <div class="row" style="margin-top:8px">

@@ -27,12 +27,12 @@ const S = {
   simTab: 'move',    // 仮置きのパネルのタブ（'move'：動かす、'size'：大きさ、'makeup'：メイク）
   flip: false,       // ホームのライブ映像の左右反転（表示だけ。ボタンを押している間だけ。左右の取り違えを防ぐため）
   // which：表示する画像。ライブから始める（開くたびに撮影して待たせない。止めて見たいときに撮影する）
-  mirror: { basis: 'left', which: 'live', view: { s: 1, x: 0, y: 0 } }, // view：表示の拡大・移動（画面の座標）
+  mirror: { basis: 'left', which: 'live', hide: false, view: { s: 1, x: 0, y: 0 } }, // hide：重ねた画像を隠している（ボタンを押している間だけ）、view：表示の拡大・移動（画面の座標）
   face: { angle0: 0, view: { s: 1, x: 0, y: 0 } }, // view：顔位置設定の表示の拡大・移動（画面の座標）
   // 下書き。img：重ねる画像（Canvas）、t：位置（最初に描くときに決める）、zoom：t を決めたときのズーム倍率、
   // target：指で動かすもの（'draft'：下書き、'view'：全体を拡大）
-  // hide：隠している（ボタンを押している間だけ）、edges・clear：「輪郭のみ」「白を透明」の画像（使うときに作る）、color：輪郭の線の色
-  draft: { img: null, t: null, zoom: 1, target: 'draft', hide: false, edges: null, clear: null, color: null, view: { s: 1, x: 0, y: 0 } },
+  // hide：隠している（ボタンを押している間だけ）
+  draft: { img: null, t: null, zoom: 1, target: 'draft', hide: false, view: { s: 1, x: 0, y: 0 } },
   capturing: 0,      // 撮影（待ち時間）中の番号。画面を離れたら取りやめる
   // 仮置き画面
   view: null, before: false, mode: null, dirty: true,
@@ -41,7 +41,7 @@ const S = {
 const edgeCache = new WeakMap();
 const tintCache = {};
 const edgesOf = (cv) => { let m = edgeCache.get(cv); if (!m) { m = IM.edgeMask(cv); edgeCache.set(cv, m); } return m; };
-// 輪郭の線の色は、撮影画像ごとにヘッドの色から自動で決める（ホームの輪郭表示とミラーの「輪郭のみ」で共通）
+// 輪郭の線の色は、撮影画像ごとにヘッドの色から自動で決める（顔位置設定の元の位置の輪郭に使う）
 const lineColorCache = new WeakMap();
 const lineColorOf = (cv) => {
   let c = lineColorCache.get(cv);
@@ -73,10 +73,11 @@ function show(s) {
   if (prev === 'face' && s !== 'face') applyFaceAngle();
   S.dirty = true;
   S.mode = null;
+  S.mirror.hide = S.draft.hide = false; // 押したまま画面を移っても、隠したままにしない
   if (s === 'face') { S.face.angle0 = settings.angle; S.startupNote = false; S.resumeNote = false; updateFace(); }
   zoomOpen = false;
   if (s === 'mirror') updateMirror();
-  if (s === 'draft') { S.draft.color = null; updateDraft(); }
+  if (s === 'draft') updateDraft();
   if (s === 'sim') { S.dirty = true; updateSimPanel(); }
   if (s === 'home') updateHome();
   if (s === 'settings') updateSettings();
@@ -443,25 +444,11 @@ function drawDraft(V, fw, fh) {
   if (!d.img) return;
   if (!d.t) { d.t = D.fit(d.img.width, d.img.height, fw, fh); d.zoom = cam.zoom; }
   if (d.hide) return;
-  const img = draftImage(fw, fh);
   ctx.save();
   ctx.globalAlpha = 1 - settings.draftAlpha / 100;
   ctx.setTransform(...G.mul(V, D.matrix(d.t, d.img.width, d.img.height, fw, fh, cam.zoom / d.zoom)));
-  ctx.drawImage(img, 0, 0, d.img.width, d.img.height);
+  ctx.drawImage(d.img, 0, 0);
   ctx.restore();
-}
-const draftTint = {};
-/** 表示方法に合わせた下書きの画像。輪郭の線の色は、今映っているヘッドの色から決める（下書きではなく、映像の上で見分けるため） */
-function draftImage(fw, fh) {
-  const d = S.draft;
-  if (settings.draftMode === 'clear') return (d.clear ??= IM.withoutPaper(d.img));
-  if (settings.draftMode !== 'edge') return d.img;
-  d.edges ??= IM.edgeMask(IM.onWhite(d.img));
-  if (!d.color) {
-    const r = frameRect(fw, fh), c = cam.crop();
-    d.color = IM.lineColorFor(cam.video, { ...r, x: r.x + c.sx, y: r.y + c.sy });
-  }
-  return IM.tintEdges(d.edges, d.color, draftTint);
 }
 
 /**
@@ -513,10 +500,9 @@ function drawMirror(V, fw, fh) {
     if (orientDiffers(cap)) { if (settings.assist.center) drawGuides(V, fw, fh, settings.angle, false); return; }
     const img = which === 'after' ? S.sim.full() : cap.canvas;
     Vc = G.mul(V, capToFrame(cap, fw, fh)); w = cap.w; h = cap.h; angle = cap.angle;
-    paint = settings.mirrorMode === 'edge'
-      ? () => ctx.drawImage(IM.tintEdges(edgesOf(img), lineColorOf(cap.canvas), tintCache), 0, 0, cap.w, cap.h)
-      : () => ctx.drawImage(img, 0, 0);
+    paint = () => ctx.drawImage(img, 0, 0);
   }
+  if (S.mirror.hide) { if (settings.assist.center) drawGuides(Vc, w, h, angle, false); return; }
   const ax = G.axis(w, h, angle);
   // basis は重ねる側：'left' は画面右側を反転して画面左側へ、'right' はその逆
   const side = S.mirror.basis === 'left' ? -1 : 1;
@@ -795,9 +781,6 @@ function updateMirror() {
   setSeg('#m-basis', S.mirror.basis);
   setSeg('#m-which', S.mirror.which);
   $('#m-which [data-v=after]').disabled = !S.sim;
-  const live = mirrorWhich() === 'live';
-  // ライブは「画像」だけ（輪郭をコマごとに取り出すと端末が熱くなるため）。「輪郭のみ」を押すと撮影画像に切り替える
-  setSeg('#m-mode', live ? 'img' : settings.mirrorMode);
   $('#m-alpha').value = settings.mirrorAlpha;
   $('#m-alpha-v').textContent = `${settings.mirrorAlpha}%`;
   renderChips();
@@ -814,19 +797,8 @@ $('#m-which').addEventListener('click', async (e) => {
   }
   S.mirror.which = v; updateMirror();
 });
-$('#m-mode').addEventListener('click', async (e) => {
-  const b = e.target.closest('button'), v = b?.dataset.v;
-  if (!v || b.disabled) return;
-  // ライブで「輪郭のみ」を選んだら、撮影画像に切り替える（無ければ撮影する）
-  // （輪郭をコマごとに取り出すと端末が熱くなるため。パネルに常に説明を出す代わりに、押したときに知らせる）
-  if (v === 'edge' && mirrorWhich() === 'live') {
-    if (S.mirrorCap) S.mirror.which = 'before';
-    else if (!(await shootMirror())) return;
-    // 理由（ライブでは端末が熱くなる）はマニュアルに書き、トーストは短くする（映像を長く覆わないように）
-    toast('輪郭は撮影画像で表示します');
-  }
-  settings.mirrorMode = v; save(); updateMirror();
-});
+// 重ねた画像を隠し、今の映像だけで実物の色と形を確かめる（押している間だけ。表示する画像がどれでも同じ）
+holdButton($('#btn-m-hide'), (v) => { S.mirror.hide = v; });
 $('#m-alpha').addEventListener('input', (e) => { settings.mirrorAlpha = +e.target.value; save(); $('#m-alpha-v').textContent = `${settings.mirrorAlpha}%`; });
 // 今の映像を撮影：ライブ・撮影画像・仮置きのどれを表示していても、撮影して撮影画像の表示にする
 // （表示と映像の上の撮影の時刻が変わって分かるため、トーストは出さない）
@@ -849,7 +821,6 @@ function updateDraft() {
   $('#btn-draft-file').textContent = d.img ? '別の画像を選ぶ' : '画像を選ぶ';
   $('#btn-draft-file').classList.toggle('btn-primary', !d.img);
   setSeg('#d-target', d.target);
-  setSeg('#d-mode', settings.draftMode);
   $('#d-alpha').value = settings.draftAlpha;
   $('#d-alpha-v').textContent = `${settings.draftAlpha}%`;
   S.dirty = true;
@@ -862,11 +833,10 @@ $('#draft-file').addEventListener('change', async (e) => {
   let img;
   try { img = await D.loadImage(file); } catch { toast('画像を読み込めませんでした。別の画像を選んでください'); return; }
   // 位置は合わせ直す。すぐ合わせられるよう、指で動かすものを下書きにする
-  Object.assign(S.draft, { img, t: null, target: 'draft', edges: null, clear: null, color: null });
+  Object.assign(S.draft, { img, t: null, target: 'draft' });
   updateDraft();
 });
 $('#d-target').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { S.draft.target = v; updateDraft(); } });
-$('#d-mode').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { settings.draftMode = v; save(); updateDraft(); } });
 holdButton($('#btn-draft-hide'), (v) => { S.draft.hide = v; });
 $('#d-alpha').addEventListener('input', (e) => { settings.draftAlpha = +e.target.value; save(); updateDraft(); });
 
