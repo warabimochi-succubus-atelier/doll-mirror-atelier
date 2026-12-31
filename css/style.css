@@ -240,6 +240,7 @@ input[type=range] { accent-color: var(--accent); width: 100%; min-width: 0; heig
 .home-nav .nav-main svg { width: 26px; height: 26px; }
 .nav-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .nav-sub .btn { padding: 8px 10px; }
+.nav-sub .nav-wide { grid-column: 1 / -1; }
 .nav-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .nav-text b { font-size: 14px; }
 .nav-sub .nav-text b { font-size: 13px; }

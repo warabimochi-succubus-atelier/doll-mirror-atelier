@@ -9,7 +9,7 @@ const ASSETS = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-192.png', './icons/icon-maskable-512.png', './icons/favicon-32.png', './icons/favicon.ico', './icons/apple-touch-icon.png',
   './images/author-logo.webp',
-  './js/version.js', './js/app.js', './js/settings.js', './js/geom.js', './js/imaging.js', './js/camera.js', './js/sim.js', './js/ui.js',
+  './js/version.js', './js/app.js', './js/settings.js', './js/geom.js', './js/imaging.js', './js/camera.js', './js/sim.js', './js/draft.js', './js/ui.js',
 ];
 // ブラウザのキャッシュ（GitHub Pages は 10 分）を通さずにサーバーから取る。公開した直後に更新したとき、
 // 新しい版のキャッシュに古いファイルが入り、オフラインで古い画面が出るのを防ぐ

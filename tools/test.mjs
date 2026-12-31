@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../js/geom.js';
 import { Sim, copySide } from '../js/sim.js';
+import * as D from '../js/draft.js';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} と ${b} が近くない`);
 const nearP = (p, q, eps = 1e-9) => { near(p[0], q[0], eps); near(p[1], q[1], eps); };
@@ -112,4 +113,36 @@ test('取り消し・やり直し', () => {
   assert.equal(sim.redo(), true);
   assert.equal(sim.selPart.t.tx, 50);
   assert.equal(sim.redo(), false);
+});
+
+// ---------------- draft.js ----------------
+
+test('下書き：最初は画像の全体が映像の中央に収まる', () => {
+  for (const [w, h] of [[400, 300], [300, 900]]) {
+    const M = D.matrix(D.fit(w, h, 1080, 1920), w, h, 1080, 1920);
+    nearP(G.ap(M, [w / 2, h / 2]), [540, 960], 1e-6);
+    const a = G.ap(M, [0, 0]), b = G.ap(M, [w, h]);
+    assert.ok(a[0] >= -1e-6 && a[1] >= -1e-6 && b[0] <= 1080 + 1e-6 && b[1] <= 1920 + 1e-6);
+  }
+});
+
+test('下書き：2本指で動かすと、指の下の画像の点が指についてくる', () => {
+  const fw = 1080, fh = 1920, w = 400, h = 300, k = 1.5, lim = fh / fw / 2;
+  const t0 = { x: 0.05, y: -0.1, s: 0.8, rot: 0.2 };
+  const from = [[400, 800], [700, 900]], to = [[420, 780], [690, 1000]];
+  const u = (p) => D.toUnit(p, fw, fh, k);
+  const t1 = D.gesture(t0, from.map(u), to.map(u), lim);
+  const M0 = D.matrix(t0, w, h, fw, fh, k), M1 = D.matrix(t1, w, h, fw, fh, k);
+  from.forEach((p, i) => nearP(G.ap(M1, G.ap(G.inv(M0), p)), to[i], 1e-6));
+});
+
+test('下書き：大きく動かしても、画像の中心は映像の中に残る', () => {
+  const t = D.gesture({ x: 0, y: 0, s: 1, rot: 0 }, [[0, 0]], [[9, -9]], 0.9);
+  assert.deepEqual([t.x, t.y], [0.5, -0.9]);
+});
+
+test('下書き：ズーム倍率を上げると、映像の中央を基準に同じ比で大きくなる', () => {
+  const t = { x: 0.1, y: 0.2, s: 0.5, rot: 0 };
+  const p = G.ap(D.matrix(t, 100, 100, 1000, 2000, 1), [0, 0]), q = G.ap(D.matrix(t, 100, 100, 1000, 2000, 2), [0, 0]);
+  nearP([q[0] - 500, q[1] - 1000], [2 * (p[0] - 500), 2 * (p[1] - 1000)], 1e-6);
 });

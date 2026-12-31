@@ -1,5 +1,5 @@
 // Doll Mirror Atelier：画面の切り替えと操作
-// 画面：カメラ（ホーム）・顔位置設定・ミラー・仮置き（パーツ移動）・設定・設置ガイド
+// 画面：カメラ（ホーム）・顔位置設定・ミラー・下書き・仮置き（パーツ移動）・設定・設置ガイド
 // 仕様書「画面構成と操作の流れ」を参照
 
 import * as G from './geom.js';
@@ -7,11 +7,12 @@ import * as IM from './imaging.js';
 import { cam } from './camera.js';
 import { settings, save } from './settings.js';
 import { Sim, copySide } from './sim.js';
+import * as D from './draft.js';
 import { $, $$, esc, toast, choose } from './ui.js';
 /* global APP_VERSION */
 
 const DPR = () => Math.min(window.devicePixelRatio || 1, 2);
-const TITLES = { face: '顔位置設定', mirror: 'ミラー', sim: '仮置き', setup: '設置ガイド', settings: '設定' };
+const TITLES = { face: '顔位置設定', mirror: 'ミラー', draft: '下書き', sim: '仮置き', setup: '設置ガイド', settings: '設定' };
 const hhmm = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 // 作業内容（アプリを開いている間だけ保持する。端末には保存しない）
@@ -28,6 +29,9 @@ const S = {
   // which：表示する画像。ライブから始める（開くたびに撮影して待たせない。止めて見たいときに撮影する）
   mirror: { basis: 'left', which: 'live', view: { s: 1, x: 0, y: 0 } }, // view：表示の拡大・移動（画面の座標）
   face: { angle0: 0, view: { s: 1, x: 0, y: 0 } }, // view：顔位置設定の表示の拡大・移動（画面の座標）
+  // 下書き。img：重ねる画像（Canvas）、t：位置（最初に描くときに決める）、zoom：t を決めたときのズーム倍率、
+  // target：指で動かすもの（'draft'：下書き、'view'：画面の表示）
+  draft: { img: null, t: null, zoom: 1, target: 'draft', view: { s: 1, x: 0, y: 0 } },
   capturing: 0,      // 撮影（待ち時間）中の番号。画面を離れたら取りやめる
   // 仮置き画面
   view: null, before: false, mode: null, dirty: true,
@@ -71,6 +75,7 @@ function show(s) {
   if (s === 'face') { S.face.angle0 = settings.angle; S.startupNote = false; S.resumeNote = false; updateFace(); }
   zoomOpen = false;
   if (s === 'mirror') updateMirror();
+  if (s === 'draft') updateDraft();
   if (s === 'sim') { S.dirty = true; updateSimPanel(); }
   if (s === 'home') updateHome();
   if (s === 'settings') updateSettings();
@@ -178,7 +183,7 @@ function zoomChoices() {
  * 倍率の表示（映像・画像の右）。どの画面でも、今の倍率を小さく1つだけ表示し、タップすると倍率の候補を開く
  * （細かい調整はピンチ。映像を隠す部分を小さくするため、候補は開いたときだけ表示する）
  * - ホーム：カメラのズーム倍率（撮影する範囲が変わる）
- * - 顔位置設定・ミラー：表示の拡大（1× が映像の全体）
+ * - 顔位置設定・ミラー・下書き：表示の拡大（1× が映像の全体）
  * - 仮置き：表示の拡大（1× が画像の全体）
  */
 let zoomOpen = false, zoomHtml = '';
@@ -186,7 +191,7 @@ const VIEW_ZOOMS = [1, 1.5, 2, 3, 4];
 /** 今の画面の倍率と候補（倍率の表示が無い画面・状態では null） */
 function zoomState() {
   if (S.screen === 'home') return cam.ready ? { v: cam.zoom, list: zoomChoices(), label: 'ズーム倍率' } : null;
-  if (S.screen === 'face' || S.screen === 'mirror') return cam.ready ? { v: liveView().s, list: VIEW_ZOOMS, label: '表示の倍率' } : null;
+  if (liveView()) return cam.ready ? { v: liveView().s, list: VIEW_ZOOMS, label: '表示の倍率' } : null;
   if (S.screen === 'sim') return S.sim && S.view ? { v: S.view.s / simFitScale(), list: VIEW_ZOOMS, label: '表示の倍率' } : null;
   return null;
 }
@@ -387,6 +392,8 @@ function drawFrameGuide(M, fw, fh, angle) {
   ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.5 * DPR(); ctx.setLineDash([3 * DPR(), 5 * DPR()]); ctx.stroke(); ctx.setLineDash([]);
 }
 
+/** 最後に描いたときの、映像の座標 → 画面の座標（下書きを指で動かすときに使う） */
+let liveM = null;
 /** カメラ映像と、画面ごとの重ね表示 */
 function drawLive() {
   const W = cv.width, H = cv.height;
@@ -398,13 +405,14 @@ function drawLive() {
   const fw = c.sw, fh = c.sh;
   let V = [d.s, 0, 0, d.s, d.x, d.y];
   if (liveView()) {
-    // 顔位置設定・ミラー：ピンチで拡大した表示。映像と重ね表示を同じ変換で描き、重ね表示が映像に追従する
+    // 顔位置設定・ミラー・下書き：ピンチで拡大した表示。映像と重ね表示を同じ変換で描き、重ね表示が映像に追従する
     const fv = clampLiveView();
     V = G.mul([fv.s, 0, 0, fv.s, fv.x, fv.y], V);
   } else if (S.screen === 'home' && S.flip) {
     // 左右反転：映像と補助の表示をまとめて、画面の中央で左右に反転する
     V = G.mul([-1, 0, 0, 1, W, 0], V);
   }
+  liveM = V;
   ctx.setTransform(...V);
   ctx.drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, fw, fh);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -422,7 +430,22 @@ function drawLive() {
     runChecks(c);
   } else if (S.screen === 'mirror') {
     drawMirror(V, fw, fh);
+  } else if (S.screen === 'draft') {
+    drawDraft(V, fw, fh);
+    if (a.center) drawGuides(V, fw, fh, settings.angle, false);
   }
+}
+
+/** 下書き：選んだ画像を、合わせた位置に半透明で重ねる。ズーム倍率を変えたら、撮影画像と同じく倍率の比で拡大・縮小する */
+function drawDraft(V, fw, fh) {
+  const d = S.draft;
+  if (!d.img) return;
+  if (!d.t) { d.t = D.fit(d.img.width, d.img.height, fw, fh); d.zoom = cam.zoom; }
+  ctx.save();
+  ctx.globalAlpha = 1 - settings.draftAlpha / 100;
+  ctx.setTransform(...G.mul(V, D.matrix(d.t, d.img.width, d.img.height, fw, fh, cam.zoom / d.zoom)));
+  ctx.drawImage(d.img, 0, 0);
+  ctx.restore();
 }
 
 /**
@@ -678,10 +701,10 @@ $$('[data-angle]').forEach((b) => b.addEventListener('click', () => {
 }));
 $('#btn-angle0').addEventListener('click', () => { settings.angle = 0; save(); updateFace(); });
 
-// ---------------- 顔位置設定・ミラーの表示（拡大・移動） ----------------
+// ---------------- 顔位置設定・ミラー・下書きの表示（拡大・移動） ----------------
 const FACE_ZOOM_MAX = 8;
-/** 今の画面の表示の拡大・移動（顔位置設定とミラーだけ。それ以外は null） */
-function liveView() { return S.screen === 'face' ? S.face.view : S.screen === 'mirror' ? S.mirror.view : null; }
+/** 今の画面の表示の拡大・移動（顔位置設定・ミラー・下書きだけ。それ以外は null） */
+function liveView() { return ['face', 'mirror', 'draft'].includes(S.screen) ? S[S.screen].view : null; }
 /** 拡大した表示が画面の外にはみ出さないようにする（1倍未満にはしない）。今の表示を返す */
 function clampLiveView() {
   const v = liveView(), W = cv.width, H = cv.height;
@@ -798,6 +821,48 @@ $('#btn-shot').addEventListener('click', async () => {
 // ミラーのヘッダーの「仮置き」：仮置きがあれば、選ばずにそのまま戻る（仮置き ⇄ ミラーの往復で毎回選ばせない）。
 // 新しく始めるかを選ぶのは、ホームの入口から
 $('#btn-m-sim').addEventListener('click', () => (S.sim ? go('sim') : openSim()));
+
+// ======================================================================
+// 下書き（試作）
+// ======================================================================
+function updateDraft() {
+  const d = S.draft;
+  $('#draft-ctl').hidden = !d.img;
+  $('#draft-empty').hidden = !!d.img;
+  $('#btn-draft-file').textContent = d.img ? '別の画像を選ぶ' : '画像を選ぶ';
+  $('#btn-draft-file').classList.toggle('btn-primary', !d.img);
+  setSeg('#d-target', d.target);
+  $('#d-alpha').value = settings.draftAlpha;
+  $('#d-alpha-v').textContent = `${settings.draftAlpha}%`;
+  S.dirty = true;
+}
+$('#btn-draft-file').addEventListener('click', () => $('#draft-file').click());
+$('#draft-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = ''; // 同じ画像をもう一度選べるようにする
+  if (!file) return;
+  let img;
+  try { img = await D.loadImage(file); } catch { toast('画像を読み込めませんでした。別の画像を選んでください'); return; }
+  // 位置は合わせ直す。すぐ合わせられるよう、指で動かすものを下書きにする
+  Object.assign(S.draft, { img, t: null, target: 'draft' });
+  updateDraft();
+});
+$('#d-target').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { S.draft.target = v; updateDraft(); } });
+$('#d-alpha').addEventListener('input', (e) => { settings.draftAlpha = +e.target.value; save(); updateDraft(); });
+
+/** 今、指で下書きを動かすか（画像が無い・「画面の表示」を選んでいる間は、表示の拡大・移動にする） */
+const movingDraft = () => S.screen === 'draft' && S.draft.target === 'draft' && !!S.draft.t && !!liveM && cam.ready;
+/** 画面の座標 → 下書きの位置の座標 */
+function draftUnit(p) {
+  const c = cam.crop();
+  return D.toUnit(G.ap(G.inv(liveM), p), c.sw, c.sh, cam.zoom / S.draft.zoom);
+}
+const draftLimY = () => { const c = cam.crop(); return c.sh / c.sw / 2; };
+/** 指の数が変わるたびに、そのときの位置から動かし始める */
+function startDraftGesture() {
+  G_.kind = pts.size ? 'draft' : null;
+  G_.d0 = { t: S.draft.t, from: [...pts.values()].slice(0, 2).map(draftUnit) };
+}
 
 // ======================================================================
 // 仮置き
@@ -920,8 +985,15 @@ stage.addEventListener('pointerdown', (e) => {
     }
     return;
   }
+  if (movingDraft()) {
+    // 下書き：1本指で移動、2本指で拡大縮小・回転
+    try { stage.setPointerCapture(e.pointerId); } catch { /* 取り込めなくても操作は続ける */ }
+    pts.set(e.pointerId, p);
+    startDraftGesture();
+    return;
+  }
   if (liveView()) {
-    // 顔位置設定・ミラー：1本指で表示の移動、2本指（ピンチ）で表示の拡大・縮小
+    // 顔位置設定・ミラー・下書き（画面の表示）：1本指で表示の移動、2本指（ピンチ）で表示の拡大・縮小
     try { stage.setPointerCapture(e.pointerId); } catch { /* 取り込めなくても操作は続ける */ }
     pts.set(e.pointerId, p);
     if (pts.size === 1) { G_.kind = 'facePan'; G_.last = p; }
@@ -969,6 +1041,10 @@ stage.addEventListener('pointermove', (e) => {
       const [a, b] = [...pts.values()];
       pinchZoom(G_.z0 * Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(1, G_.p0.d));
     }
+    return;
+  }
+  if (movingDraft()) {
+    if (G_.kind === 'draft') S.draft.t = D.gesture(G_.d0.t, G_.d0.from, [...pts.values()].slice(0, 2).map(draftUnit), draftLimY());
     return;
   }
   if (liveView()) {
@@ -1030,6 +1106,7 @@ function endPointer(e) {
     if (G_.kind === 'homeZoom' && pts.size < 2) { G_.kind = null; G_.p0 = null; endPinchZoom(); }
     return;
   }
+  if (movingDraft()) { startDraftGesture(); return; }
   if (liveView()) {
     // 2本指のうち1本を離した：残りの指で表示の移動を続ける
     if (pts.size === 1) { G_.kind = 'facePan'; G_.last = [...pts.values()][0]; } else if (!pts.size) G_.kind = null;
@@ -1055,6 +1132,13 @@ function endPointer(e) {
 stage.addEventListener('pointerup', endPointer);
 stage.addEventListener('pointercancel', endPointer);
 stage.addEventListener('wheel', (e) => {
+  if (movingDraft()) {
+    // PC：マウスホイールで下書きを拡大・縮小する
+    e.preventDefault();
+    const q = draftUnit(evPos(e));
+    S.draft.t = D.transform(S.draft.t, q, q, Math.exp(-e.deltaY * 0.0015), 0, draftLimY());
+    return;
+  }
   if (liveView()) { e.preventDefault(); zoomLive(Math.exp(-e.deltaY * 0.0015), evPos(e)); return; }
   if (S.screen === 'home' && cam.ready) {
     // PC：マウスホイールでズーム倍率を変える（回し終えて少し経ったら保存する）
