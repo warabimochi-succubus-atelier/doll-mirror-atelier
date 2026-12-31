@@ -30,7 +30,7 @@ const S = {
   mirror: { basis: 'left', which: 'live', view: { s: 1, x: 0, y: 0 } }, // view：表示の拡大・移動（画面の座標）
   face: { angle0: 0, view: { s: 1, x: 0, y: 0 } }, // view：顔位置設定の表示の拡大・移動（画面の座標）
   // 下書き。img：重ねる画像（Canvas）、t：位置（最初に描くときに決める）、zoom：t を決めたときのズーム倍率、
-  // target：指で動かすもの（'draft'：下書き、'view'：画面の表示）
+  // target：指で動かすもの（'draft'：下書き、'view'：全体を拡大）
   draft: { img: null, t: null, zoom: 1, target: 'draft', view: { s: 1, x: 0, y: 0 } },
   capturing: 0,      // 撮影（待ち時間）中の番号。画面を離れたら取りやめる
   // 仮置き画面
@@ -850,7 +850,7 @@ $('#draft-file').addEventListener('change', async (e) => {
 $('#d-target').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { S.draft.target = v; updateDraft(); } });
 $('#d-alpha').addEventListener('input', (e) => { settings.draftAlpha = +e.target.value; save(); updateDraft(); });
 
-/** 今、指で下書きを動かすか（画像が無い・「画面の表示」を選んでいる間は、表示の拡大・移動にする） */
+/** 今、指で下書きを動かすか（画像が無い・「全体を拡大」を選んでいる間は、表示の拡大・移動にする） */
 const movingDraft = () => S.screen === 'draft' && S.draft.target === 'draft' && !!S.draft.t && !!liveM && cam.ready;
 /** 画面の座標 → 下書きの位置の座標 */
 function draftUnit(p) {
@@ -993,7 +993,7 @@ stage.addEventListener('pointerdown', (e) => {
     return;
   }
   if (liveView()) {
-    // 顔位置設定・ミラー・下書き（画面の表示）：1本指で表示の移動、2本指（ピンチ）で表示の拡大・縮小
+    // 顔位置設定・ミラー・下書き（全体を拡大）：1本指で表示の移動、2本指（ピンチ）で表示の拡大・縮小
     try { stage.setPointerCapture(e.pointerId); } catch { /* 取り込めなくても操作は続ける */ }
     pts.set(e.pointerId, p);
     if (pts.size === 1) { G_.kind = 'facePan'; G_.last = p; }
