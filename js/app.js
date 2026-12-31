@@ -877,7 +877,8 @@ function draftUnit(p) {
   const c = cam.crop();
   return D.toUnit(G.ap(G.inv(liveM), p), c.sw, c.sh, cam.zoom / S.draft.zoom);
 }
-const draftLimY = () => { const c = cam.crop(); return c.sh / c.sw / 2; };
+/** 下書きを動かせる範囲を決める値（draft.js の keep） */
+const draftLim = () => { const c = cam.crop(), i = S.draft.img; return { y: c.sh / c.sw / 2, asp: i.height / i.width }; };
 /** 指の数が変わるたびに、そのときの位置から動かし始める */
 function startDraftGesture() {
   G_.kind = pts.size ? 'draft' : null;
@@ -1064,7 +1065,7 @@ stage.addEventListener('pointermove', (e) => {
     return;
   }
   if (movingDraft()) {
-    if (G_.kind === 'draft') S.draft.t = D.gesture(G_.d0.t, G_.d0.from, [...pts.values()].slice(0, 2).map(draftUnit), draftLimY());
+    if (G_.kind === 'draft') S.draft.t = D.gesture(G_.d0.t, G_.d0.from, [...pts.values()].slice(0, 2).map(draftUnit), draftLim());
     return;
   }
   if (liveView()) {
@@ -1156,7 +1157,7 @@ stage.addEventListener('wheel', (e) => {
     // PC：マウスホイールで下書きを拡大・縮小する
     e.preventDefault();
     const q = draftUnit(evPos(e));
-    S.draft.t = D.transform(S.draft.t, q, q, Math.exp(-e.deltaY * 0.0015), 0, draftLimY());
+    S.draft.t = D.transform(S.draft.t, q, q, Math.exp(-e.deltaY * 0.0015), 0, draftLim());
     return;
   }
   if (liveView()) { e.preventDefault(); zoomLive(Math.exp(-e.deltaY * 0.0015), evPos(e)); return; }

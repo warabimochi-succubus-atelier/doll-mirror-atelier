@@ -128,7 +128,7 @@ test('下書き：最初は画像の全体が映像の中央に収まる', () =>
 });
 
 test('下書き：2本指で動かすと、指の下の画像の点が指についてくる', () => {
-  const fw = 1080, fh = 1920, w = 400, h = 300, k = 1.5, lim = fh / fw / 2;
+  const fw = 1080, fh = 1920, w = 400, h = 300, k = 1.5, lim = { y: fh / fw / 2, asp: h / w };
   const t0 = { x: 0.05, y: -0.1, s: 0.8, rot: 0.2 };
   const from = [[400, 800], [700, 900]], to = [[420, 780], [690, 1000]];
   const u = (p) => D.toUnit(p, fw, fh, k);
@@ -137,9 +137,24 @@ test('下書き：2本指で動かすと、指の下の画像の点が指につ�
   from.forEach((p, i) => nearP(G.ap(M1, G.ap(G.inv(M0), p)), to[i], 1e-6));
 });
 
-test('下書き：大きく動かしても、画像の中心は映像の中に残る', () => {
-  const t = D.gesture({ x: 0, y: 0, s: 1, rot: 0 }, [[0, 0]], [[9, -9]], 0.9);
+test('下書き：小さい画像を大きく動かしても、画像の中心は映像の中に残る', () => {
+  const t = D.gesture({ x: 0, y: 0, s: 0.2, rot: 0 }, [[0, 0]], [[9, -9]], { y: 0.9, asp: 1 });
   assert.deepEqual([t.x, t.y], [0.5, -0.9]);
+});
+
+test('下書き：縦長の画像を拡大しても、上のほうにある顔を映像の中央に合わせられる', () => {
+  const fw = 1080, fh = 1920, w = 900, h = 1950, lim = { y: fh / fw / 2, asp: h / w };
+  for (const rot of [0, 0.4]) {
+    const t0 = { x: 0, y: 0, s: 2.5, rot }, face = [450, 200];
+    const from = D.toUnit(G.ap(D.matrix(t0, w, h, fw, fh), face), fw, fh);
+    const t = D.gesture(t0, [from], [[0, 0]], lim);
+    assert.ok(Math.abs(t.y) > lim.y); // 画像の中心は映像の外
+    nearP(G.ap(D.matrix(t, w, h, fw, fh), face), [fw / 2, fh / 2], 1e-6);
+    // さらに動かしても、画像は映像の中央から離れない
+    const far = D.gesture(t0, [[0, 0]], [[0, 50]], lim);
+    const p = G.ap(G.inv(D.matrix(far, w, h, fw, fh)), [fw / 2, fh / 2]);
+    assert.ok(p[0] > -1e-6 && p[0] < w + 1e-6 && p[1] > -1e-6 && p[1] < h + 1e-6);
+  }
 });
 
 test('下書き：ズーム倍率を上げると、映像の中央を基準に同じ比で大きくなる', () => {

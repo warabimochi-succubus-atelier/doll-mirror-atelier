@@ -21,24 +21,37 @@ export const matrix = (t, w, h, fw, fh, k = 1) => G.mul(
   G.T(fw / 2, fh / 2), G.S(k * fw), G.T(t.x, t.y), G.R(t.rot), G.S(t.s / w), G.T(-w / 2, -h / 2),
 );
 
-/** 画像の中心が映像の外に出て見失わないようにする（limY：映像の高さ ÷ 幅 ÷ 2） */
-const keep = (t, limY) => ({ ...t, x: G.clamp(t.x, -0.5, 0.5), y: G.clamp(t.y, -limY, limY) });
+/**
+ * 画像を見失わないようにする。画像の中心が映像の中にあるか、映像の中央に画像がかかっていればよい
+ * （画像のどの部分も映像の中央に持ってこられる。縦長の写真で、上のほうにある顔を中央に合わせられるように）。
+ * どちらでもなければ、近いほうへ戻す
+ * @param lim { y：映像の高さ ÷ 幅 ÷ 2, asp：画像の高さ ÷ 幅 }
+ */
+function keep(t, lim) {
+  const c = [G.clamp(t.x, -0.5, 0.5), G.clamp(t.y, -lim.y, lim.y)];
+  // 映像の中央を、画像の向きに合わせた座標（画像の中心が原点）で見て、画像の中に収める
+  const p = G.apv(G.R(-t.rot), [-t.x, -t.y]), hx = t.s / 2, hy = hx * lim.asp;
+  const q = G.apv(G.R(t.rot), [-G.clamp(p[0], -hx, hx), -G.clamp(p[1], -hy, hy)]);
+  const dist = (a) => Math.hypot(a[0] - t.x, a[1] - t.y);
+  const [x, y] = dist(c) <= dist(q) ? c : q;
+  return { ...t, x, y };
+}
 
 /** at を中心に f 倍・rot 回転し、at が to に来るように動かす */
-export function transform(t, at, to, f, rot, limY) {
+export function transform(t, at, to, f, rot, lim) {
   const s = G.clamp(t.s * f, S_MIN, S_MAX), r = s / t.s;
   const [dx, dy] = G.apv(G.R(rot), [(t.x - at[0]) * r, (t.y - at[1]) * r]);
-  return keep({ x: to[0] + dx, y: to[1] + dy, s, rot: t.rot + rot }, limY);
+  return keep({ x: to[0] + dx, y: to[1] + dy, s, rot: t.rot + rot }, lim);
 }
 
 /** 指の動き（1本：移動、2本：移動・拡大縮小・回転）を当てる。from・to：動かし始めと今の指の位置 */
-export function gesture(t, from, to, limY) {
-  if (from.length < 2) return transform(t, from[0], to[0], 1, 0, limY);
+export function gesture(t, from, to, lim) {
+  if (from.length < 2) return transform(t, from[0], to[0], 1, 0, lim);
   const [a, b] = from, [c, d] = to;
   const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
   const v0 = [b[0] - a[0], b[1] - a[1]], v1 = [d[0] - c[0], d[1] - c[1]];
   const f = Math.hypot(...v1) / Math.max(1e-6, Math.hypot(...v0));
-  return transform(t, mid(a, b), mid(c, d), f, Math.atan2(v1[1], v1[0]) - Math.atan2(v0[1], v0[0]), limY);
+  return transform(t, mid(a, b), mid(c, d), f, Math.atan2(v1[1], v1[0]) - Math.atan2(v0[1], v0[0]), lim);
 }
 
 /** 選んだファイルを Canvas にする（端末の外へは送らない）。画像として読めなければ例外 */
