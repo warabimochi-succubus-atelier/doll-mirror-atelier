@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as G from '../js/geom.js';
 import { Sim, copySide } from '../js/sim.js';
 import * as D from '../js/draft.js';
+import { whiteToAlpha } from '../js/imaging.js';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} と ${b} が近くない`);
 const nearP = (p, q, eps = 1e-9) => { near(p[0], q[0], eps); near(p[1], q[1], eps); };
@@ -145,4 +146,31 @@ test('下書き：ズーム倍率を上げると、映像の中央を基準に�
   const t = { x: 0.1, y: 0.2, s: 0.5, rot: 0 };
   const p = G.ap(D.matrix(t, 100, 100, 1000, 2000, 1), [0, 0]), q = G.ap(D.matrix(t, 100, 100, 1000, 2000, 2), [0, 0]);
   nearP([q[0] - 500, q[1] - 1000], [2 * (p[0] - 500), 2 * (p[1] - 1000)], 1e-6);
+});
+
+test('白を透明：照明にむらのある紙は消え、濃い線は色を保って残る', () => {
+  const w = 240, h = 120, d = new Uint8ClampedArray(w * h * 4);
+  const shade = (x) => 1 - 0.3 * (x / w); // 右へ行くほど暗い紙
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const c = x % 40 < 3 ? [90, 40, 30] : [245, 245, 240].map((v) => v * shade(x));
+    d.set([...c, 255], (y * w + x) * 4);
+  }
+  whiteToAlpha(d, w, h);
+  for (let x = 0; x < w; x++) {
+    const p = d.subarray((60 * w + x) * 4, (60 * w + x) * 4 + 4);
+    if (x % 40 < 3) assert.deepEqual([...p], [90, 40, 30, 255], `線 x=${x}`);
+    else assert.ok(p[3] < 13, `紙が残る x=${x} a=${p[3]}`);
+  }
+});
+
+test('白を透明：もともと透明な所は透明のまま、広い塗りも残る', () => {
+  const w = 120, h = 120, d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (y < 40) continue;
+    d.set(x < 60 ? [60, 30, 30, 255] : [250, 250, 250, 255], (y * w + x) * 4);
+  }
+  whiteToAlpha(d, w, h);
+  assert.equal(d[(10 * w + 10) * 4 + 3], 0);
+  assert.equal(d[(80 * w + 20) * 4 + 3], 255);
+  assert.equal(d[(80 * w + 100) * 4 + 3], 0);
 });

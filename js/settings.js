@@ -16,6 +16,7 @@ export const DEFAULTS = {
   mirrorAlpha: 0,  // ミラーの透明度（%）
   mirrorMode: 'img', // ミラーの表示方法：'img' 画像 / 'edge' 輪郭のみ
   draftAlpha: 50,  // 下書きの透明度（%）
+  draftMode: 'img', // 下書きの表示方法：'img' 画像 / 'edge' 輪郭のみ / 'clear' 白を透明
   // 案内の表示済み
   firstRunDone: false,
   camIntroDone: false,

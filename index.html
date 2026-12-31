@@ -106,7 +106,7 @@
               </button>
               <button class="btn nav-wide" data-go="draft">
                 <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="3" width="13" height="13" rx="2"/><rect x="8" y="8" width="13" height="13" rx="2" stroke-dasharray="2.5 2"/></svg>
-                <span class="nav-text"><b>下書き（試作）</b><small>過去のメイクや下絵を、今の映像に透かして重ねる</small></span>
+                <span class="nav-text"><b>下書き</b><small>過去のメイクや下絵を、今の映像に透かして重ねる</small></span>
               </button>
             </div>
           </div>
@@ -206,7 +206,7 @@
                ライブで「輪郭のみ」を押したときはトーストで知らせる（仮置きで覆われる側の修正が映らないことは知らせない。仕様書 v0.79） -->
         </div>
 
-        <!-- 下書き（試作）：端末の画像を選び、カメラ映像に半透明で重ねる -->
+        <!-- 下書き：端末の画像を選び、カメラ映像に半透明で重ねる -->
         <div data-show="draft">
           <input type="file" id="draft-file" accept="image/*" hidden>
           <p class="hint" id="draft-empty" style="margin:0">過去のメイクの写真や、自分で描いた下絵を選びます。画像は端末の外へ送らず、保存もしません</p>
@@ -221,8 +221,16 @@
               <input type="range" min="0" max="100" id="d-alpha" aria-label="下書きの透明度">
               <span class="val mono" id="d-alpha-v"></span>
             </div>
+            <div class="row">
+              <span class="lbl">表示方法</span>
+              <div class="seg" id="d-mode"><button data-v="img">画像</button><button data-v="edge">輪郭のみ</button><button data-v="clear">白を透明</button></div>
+            </div>
           </div>
-          <button class="btn btn-block btn-l" id="btn-draft-file">画像を選ぶ</button>
+          <div class="row" style="margin-top:8px">
+            <!-- 描いた位置と色を、下書き無しで確かめる（戻し忘れないよう、押している間だけ） -->
+            <button class="btn btn-l grow hold" id="btn-draft-hide" title="押している間だけ下書きを隠す" hidden>押して隠す</button>
+            <button class="btn btn-l grow" id="btn-draft-file">画像を選ぶ</button>
+          </div>
         </div>
 
         <!-- 仮置き：パーツ移動 -->

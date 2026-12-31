@@ -31,7 +31,8 @@ const S = {
   face: { angle0: 0, view: { s: 1, x: 0, y: 0 } }, // view：顔位置設定の表示の拡大・移動（画面の座標）
   // 下書き。img：重ねる画像（Canvas）、t：位置（最初に描くときに決める）、zoom：t を決めたときのズーム倍率、
   // target：指で動かすもの（'draft'：下書き、'view'：全体を拡大）
-  draft: { img: null, t: null, zoom: 1, target: 'draft', view: { s: 1, x: 0, y: 0 } },
+  // hide：隠している（ボタンを押している間だけ）、edges・clear：「輪郭のみ」「白を透明」の画像（使うときに作る）、color：輪郭の線の色
+  draft: { img: null, t: null, zoom: 1, target: 'draft', hide: false, edges: null, clear: null, color: null, view: { s: 1, x: 0, y: 0 } },
   capturing: 0,      // 撮影（待ち時間）中の番号。画面を離れたら取りやめる
   // 仮置き画面
   view: null, before: false, mode: null, dirty: true,
@@ -75,7 +76,7 @@ function show(s) {
   if (s === 'face') { S.face.angle0 = settings.angle; S.startupNote = false; S.resumeNote = false; updateFace(); }
   zoomOpen = false;
   if (s === 'mirror') updateMirror();
-  if (s === 'draft') updateDraft();
+  if (s === 'draft') { S.draft.color = null; updateDraft(); }
   if (s === 'sim') { S.dirty = true; updateSimPanel(); }
   if (s === 'home') updateHome();
   if (s === 'settings') updateSettings();
@@ -441,11 +442,26 @@ function drawDraft(V, fw, fh) {
   const d = S.draft;
   if (!d.img) return;
   if (!d.t) { d.t = D.fit(d.img.width, d.img.height, fw, fh); d.zoom = cam.zoom; }
+  if (d.hide) return;
+  const img = draftImage(fw, fh);
   ctx.save();
   ctx.globalAlpha = 1 - settings.draftAlpha / 100;
   ctx.setTransform(...G.mul(V, D.matrix(d.t, d.img.width, d.img.height, fw, fh, cam.zoom / d.zoom)));
-  ctx.drawImage(d.img, 0, 0);
+  ctx.drawImage(img, 0, 0, d.img.width, d.img.height);
   ctx.restore();
+}
+const draftTint = {};
+/** 表示方法に合わせた下書きの画像。輪郭の線の色は、今映っているヘッドの色から決める（下書きではなく、映像の上で見分けるため） */
+function draftImage(fw, fh) {
+  const d = S.draft;
+  if (settings.draftMode === 'clear') return (d.clear ??= IM.withoutPaper(d.img));
+  if (settings.draftMode !== 'edge') return d.img;
+  d.edges ??= IM.edgeMask(IM.onWhite(d.img));
+  if (!d.color) {
+    const r = frameRect(fw, fh), c = cam.crop();
+    d.color = IM.lineColorFor(cam.video, { ...r, x: r.x + c.sx, y: r.y + c.sy });
+  }
+  return IM.tintEdges(d.edges, d.color, draftTint);
 }
 
 /**
@@ -823,15 +839,17 @@ $('#btn-shot').addEventListener('click', async () => {
 $('#btn-m-sim').addEventListener('click', () => (S.sim ? go('sim') : openSim()));
 
 // ======================================================================
-// 下書き（試作）
+// 下書き
 // ======================================================================
 function updateDraft() {
   const d = S.draft;
   $('#draft-ctl').hidden = !d.img;
   $('#draft-empty').hidden = !!d.img;
+  $('#btn-draft-hide').hidden = !d.img;
   $('#btn-draft-file').textContent = d.img ? '別の画像を選ぶ' : '画像を選ぶ';
   $('#btn-draft-file').classList.toggle('btn-primary', !d.img);
   setSeg('#d-target', d.target);
+  setSeg('#d-mode', settings.draftMode);
   $('#d-alpha').value = settings.draftAlpha;
   $('#d-alpha-v').textContent = `${settings.draftAlpha}%`;
   S.dirty = true;
@@ -844,10 +862,12 @@ $('#draft-file').addEventListener('change', async (e) => {
   let img;
   try { img = await D.loadImage(file); } catch { toast('画像を読み込めませんでした。別の画像を選んでください'); return; }
   // 位置は合わせ直す。すぐ合わせられるよう、指で動かすものを下書きにする
-  Object.assign(S.draft, { img, t: null, target: 'draft' });
+  Object.assign(S.draft, { img, t: null, target: 'draft', edges: null, clear: null, color: null });
   updateDraft();
 });
 $('#d-target').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { S.draft.target = v; updateDraft(); } });
+$('#d-mode').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { settings.draftMode = v; save(); updateDraft(); } });
+holdButton($('#btn-draft-hide'), (v) => { S.draft.hide = v; });
 $('#d-alpha').addEventListener('input', (e) => { settings.draftAlpha = +e.target.value; save(); updateDraft(); });
 
 /** 今、指で下書きを動かすか（画像が無い・「全体を拡大」を選んでいる間は、表示の拡大・移動にする） */
