@@ -20,7 +20,7 @@ const S = {
   screen: 'home',
   mirrorCap: null,   // ミラーの撮影画像 { canvas, w, h, angle, guides, time }
   sim: null,         // 仮置き
-  lastCap: null,     // 前回の撮影画像（輪郭表示用。ミラー・仮置きのどちらかと共用）
+  lastCap: null,     // 前回の撮影画像（顔位置設定の元の位置に重ねる。ミラー・仮置きのどちらかと共用）
   headMoved: false,  // ヘッドが動いた可能性がある（ミラーで、顔位置設定で元の位置に戻すよう案内する）
   startupNote: true, // 起動時の「ヘッドを中心線に合わせて撮影してください」
   resumeNote: false, // アプリに戻ったときの、元の位置を確かめる案内（ホーム）
@@ -28,7 +28,7 @@ const S = {
   flip: false,       // ホームのライブ映像の左右反転（表示だけ。ボタンを押している間だけ。左右の取り違えを防ぐため）
   // which：表示する画像。ライブから始める（開くたびに撮影して待たせない。止めて見たいときに撮影する）
   mirror: { basis: 'left', which: 'live', hide: false, view: { s: 1, x: 0, y: 0 } }, // hide：重ねた画像を隠している（ボタンを押している間だけ）、view：表示の拡大・移動（画面の座標）
-  face: { angle0: 0, view: { s: 1, x: 0, y: 0 } }, // view：顔位置設定の表示の拡大・移動（画面の座標）
+  face: { angle0: 0, hide: false, view: { s: 1, x: 0, y: 0 } }, // hide：重ねた画像を隠している（ボタンを押している間だけ）、view：顔位置設定の表示の拡大・移動（画面の座標）
   // 下書き。img：重ねる画像（Canvas）、t：位置（最初に描くときに決める）、zoom：t を決めたときのズーム倍率、
   // target：指で動かすもの（'draft'：下書き、'view'：全体を拡大）
   // hide：隠している（ボタンを押している間だけ）
@@ -37,16 +37,6 @@ const S = {
   // 仮置き画面
   view: null, before: false, mode: null, dirty: true,
   checks: { light: 0, sharp: null, t: 0 },
-};
-const edgeCache = new WeakMap();
-const tintCache = {};
-const edgesOf = (cv) => { let m = edgeCache.get(cv); if (!m) { m = IM.edgeMask(cv); edgeCache.set(cv, m); } return m; };
-// 輪郭の線の色は、撮影画像ごとにヘッドの色から自動で決める（顔位置設定の元の位置の輪郭に使う）
-const lineColorCache = new WeakMap();
-const lineColorOf = (cv) => {
-  let c = lineColorCache.get(cv);
-  if (!c) { c = IM.lineColorFor(cv, frameRect(cv.width, cv.height)); lineColorCache.set(cv, c); }
-  return c;
 };
 
 const cv = $('#cv'), ctx = cv.getContext('2d');
@@ -73,7 +63,7 @@ function show(s) {
   if (prev === 'face' && s !== 'face') applyFaceAngle();
   S.dirty = true;
   S.mode = null;
-  S.mirror.hide = S.draft.hide = false; // 押したまま画面を移っても、隠したままにしない
+  S.face.hide = S.mirror.hide = S.draft.hide = false; // 押したまま画面を移っても、隠したままにしない
   if (s === 'face') { S.face.angle0 = settings.angle; S.startupNote = false; S.resumeNote = false; updateFace(); }
   zoomOpen = false;
   if (s === 'mirror') updateMirror();
@@ -424,8 +414,8 @@ function drawLive() {
     if (a.frame) drawFrameGuide(V, fw, fh, settings.angle);
     if (a.center) drawGuides(V, fw, fh, settings.angle);
   } else if (S.screen === 'face') {
-    // 元の位置：前回の撮影画像の輪郭（ガイドの下に描く）
-    if (a.edge && S.lastCap && !orientDiffers(S.lastCap)) drawCapEdges(S.lastCap, V, fw, settings.edgeAlpha);
+    // 元の位置：前回の撮影画像を半透明で重ねる（ガイドの下に描く）
+    if (a.prev && !S.face.hide && S.lastCap && !orientDiffers(S.lastCap)) drawPrevCap(S.lastCap, V, fw, settings.prevAlpha);
     drawFrameGuide(V, fw, fh, settings.angle);
     drawGuides(V, fw, fh, settings.angle);
     // 照明の左右差・ピンぼけの判定は、設置して撮影する顔位置設定でだけ行う（ホームでは行わず、端末の発熱を抑える）
@@ -471,11 +461,11 @@ const orientDiffers = (cap) => {
   return (cap.w > cap.h) !== (c.sw > c.sh);
 };
 
-function drawCapEdges(cap, V, fw, alpha) {
+function drawPrevCap(cap, V, fw, alpha) {
   ctx.save();
   ctx.globalAlpha = 1 - alpha / 100;
   ctx.setTransform(...G.mul(V, capToFrame(cap, fw, (fw * cap.h) / cap.w)));
-  ctx.drawImage(IM.tintEdges(edgesOf(cap.canvas), lineColorOf(cap.canvas), tintCache), 0, 0, cap.w, cap.h);
+  ctx.drawImage(cap.canvas, 0, 0);
   ctx.restore();
 }
 
@@ -489,7 +479,7 @@ function drawMirror(V, fw, fh) {
   const which = mirrorWhich();
   let Vc, w, h, angle, paint;
   if (which === 'live') {
-    // 今の映像を、映像の座標のまま反転する（中心線は今の角度）。輪郭は使わない（コマごとに取り出すと重いため）
+    // 今の映像を、映像の座標のまま反転する（中心線は今の角度）
     const v = cam.video, c = cam.crop();
     Vc = V; w = fw; h = fh; angle = settings.angle;
     paint = () => ctx.drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, fw, fh);
@@ -547,10 +537,10 @@ function renderChips() {
     const a = settings.assist, l = S.checks.light;
     chips.push(`<span class="pill">中心線の角度 <b class="mono">${fmtAngle(settings.angle)}</b></span>`);
     // 重ねたまま忘れないよう、重ねている間は何をする表示かを出す
-    if (a.edge && S.lastCap) {
+    if (a.prev && S.lastCap) {
       chips.push(orientDiffers(S.lastCap)
-        ? '<span class="pill warn">端末の向きが撮影時と違うため、輪郭を重ねられません</span>'
-        : '<span class="pill">輪郭にヘッドを合わせてください</span>');
+        ? '<span class="pill warn">端末の向きが撮影時と違うため、画像を重ねられません</span>'
+        : '<span class="pill">撮影画像にヘッドを合わせてください</span>');
     }
     // 照明の左右差（l > 0：画面右側が明るい〔画面左側が暗い〕）とピンぼけ。撮影する前に直せるよう、顔位置設定で知らせる
     if (a.light && Math.abs(l) > IM.LIGHT_DIFF) chips.push(`<span class="pill warn">${l > 0 ? '左' : '右'}側が暗めです</span>`);
@@ -599,7 +589,7 @@ function updateBanner() {
     show = true;
   } else if (S.screen === 'mirror' && S.headMoved && mirrorWhich() !== 'live' && (S.mirrorCap || S.sim)) {
     // 撮影画像・仮置きのどちらでも、ヘッドを撮影したときの位置に戻せば重なる（撮影画像は、顔位置設定の「撮影して完了」で撮り直される）
-    t.textContent = 'ヘッドの位置が変わっている場合は、顔位置設定で撮影したときの輪郭に合わせて戻してください';
+    t.textContent = 'ヘッドの位置が変わっている場合は、顔位置設定で撮影したときの画像に合わせて戻してください';
     act.innerHTML = '<button class="btn btn-primary btn-s" data-go="face">顔位置設定へ</button>';
     show = true;
   }
@@ -684,20 +674,22 @@ setInterval(updateLevel, 120);
 // 顔位置設定
 // ======================================================================
 function updateFace() {
-  // 元の位置（前回の撮影画像の輪郭）
+  // 元の位置（前回の撮影画像）
   const has = !!S.lastCap;
-  $('#btn-edge').disabled = !has;
-  $('#btn-edge').setAttribute('aria-pressed', String(has && settings.assist.edge));
-  $('#edge-hint').textContent = has
-    ? `${hhmm(S.lastCap.time)} の輪郭に合わせます`
+  $('#btn-prev').disabled = !has;
+  $('#btn-prev').setAttribute('aria-pressed', String(has && settings.assist.prev));
+  $('#prev-hint').textContent = has
+    ? `${hhmm(S.lastCap.time)} の画像に合わせます`
     : '「撮影して完了」を押すと、次から使えます';
-  $('#edge-alpha-row').hidden = !(has && settings.assist.edge);
-  $('#edge-alpha').value = settings.edgeAlpha;
-  $('#edge-alpha-v').textContent = `${settings.edgeAlpha}%`;
+  $('#prev-alpha-row').hidden = !(has && settings.assist.prev);
+  $('#prev-alpha').value = settings.prevAlpha;
+  $('#prev-alpha-v').textContent = `${settings.prevAlpha}%`;
   renderChips();
 }
-$('#btn-edge').addEventListener('click', () => { settings.assist.edge = !settings.assist.edge; save(); updateFace(); });
-$('#edge-alpha').addEventListener('input', (e) => { settings.edgeAlpha = +e.target.value; save(); updateFace(); });
+$('#btn-prev').addEventListener('click', () => { settings.assist.prev = !settings.assist.prev; save(); updateFace(); });
+$('#prev-alpha').addEventListener('input', (e) => { settings.prevAlpha = +e.target.value; save(); updateFace(); });
+// 重ねた画像を隠し、今の映像だけを見る（押している間だけ。ミラー・下書きと同じ）
+holdButton($('#btn-prev-hide'), (v) => { S.face.hide = v; });
 $$('[data-angle]').forEach((b) => b.addEventListener('click', () => {
   settings.angle = Math.round(G.clamp(settings.angle + +b.dataset.angle, -10, 10) * 10) / 10; save(); updateFace();
 }));
@@ -723,7 +715,7 @@ function zoomLive(f, at) {
 
 $('#btn-face-help').addEventListener('click', () => choose({ title: '合わせ方', html: $('#face-help').innerHTML, cancel: '閉じる' }));
 /**
- * 撮影して完了：合わせ終えたヘッドを撮影し、ミラーの撮影画像（と元の位置の輪郭）にしてから戻る。
+ * 撮影して完了：合わせ終えたヘッドを撮影し、ミラーの撮影画像（と元の位置に重ねる画像）にしてから戻る。
  * 撮影せずに戻るときは「‹」。カメラが使えないときは撮影せずに戻る
  */
 $('#btn-face-done').addEventListener('click', async () => {

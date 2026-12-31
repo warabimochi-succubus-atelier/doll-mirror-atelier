@@ -9,7 +9,7 @@
 **Doll Mirror Atelier** is a web app (PWA) for doll makeup artists. Keep a doll head in front of your phone's camera, check the left–right balance while you paint, and try a fix on screen before you change the real makeup. It runs in the browser on phones, and you can install it to your home screen.
 
 - **Live camera, not a photo editor**: the app shows the camera feed all the time and works with the head as it is now. It is not an image editor and it does not paint makeup for you.
-- **Line up the head**: a fixed center line with scaled horizontal lines helps you place the head the same way every time. The outline of the last captured image shows you how to put the head back after you take it off the stand.
+- **Line up the head**: a fixed center line with scaled horizontal lines helps you place the head the same way every time. The last captured image, laid over the live view, shows you how to put the head back after you take it off the stand.
 - **Mirror**: flip one half of the live image (or a captured image) along the center line and lay it over the other half, to check left–right differences or to use one side as a guide for painting the other.
 - **Try before you fix**: on a captured image, cut out a piece of makeup (an eyebrow, a blush) and move, rotate, resize or copy it to the other side, to see where it should go before you repaint it.
 - **Private**: the camera image and captured images never leave your device and are not saved. Only the settings are kept in the browser.
@@ -72,7 +72,7 @@ GitHub Pages で公開します。
 | 画面 | 内容 |
 | --- | --- |
 | カメラ（ホーム） | 背面カメラの映像を常に表示する。ズームの調整、フレームガイド、中心線の表示、左右反転表示（押している間だけ）。設置ガイド・顔位置設定・ミラー・仮置き・設定への入口 |
-| 顔位置設定 | 映像の中央に固定した中心線と目盛り付きの横線、前回の撮影画像の輪郭（元の位置）、設置・撮影の補助（水準器、照明の左右差、ピンぼけ・ブレ）を表示し、ヘッドを合わせる。中心線の角度の微調整。「撮影して完了」で撮影する |
+| 顔位置設定 | 映像の中央に固定した中心線と目盛り付きの横線、前回の撮影画像の重ね表示（元の位置）、設置・撮影の補助（水準器、照明の左右差、ピンぼけ・ブレ）を表示し、ヘッドを合わせる。中心線の角度の微調整。「撮影して完了」で撮影する |
 | ミラー | ライブ映像・撮影画像・仮置きの結果の片側を中心線で反転し、反対側に重ねる。重ねる側、透明度、今の映像を撮影、押している間だけ重ねた画像を隠す |
 | 仮置き | 撮影画像の上でメイクを囲んで切り取り、移動・回転・拡大縮小・左右コピーする。元のメイクを残す／薄くする／消す、取り消し・やり直し、修正前の一時表示 |
 | 下書き | 端末から選んだ参考の画像（過去のメイクの写真・自作の下絵）を、カメラ映像に半透明で重ねる。移動・拡大縮小・回転、透明度、押している間だけ隠す |
@@ -97,7 +97,7 @@ js/app.js             画面の切り替えと操作
 js/camera.js          カメラ映像・ズーム・撮影・画面の消灯防止
 js/sim.js             仮置き（パーツ移動）の内容と描画、取り消し
 js/draft.js           下書き（参考の画像の読み込みと、重ねる位置の計算）
-js/imaging.js         画像の処理（輪郭の抽出・鮮明さ・照明の判定・メイク成分の抽出）
+js/imaging.js         画像の処理（鮮明さ・照明の判定・メイク成分の抽出）
 js/geom.js            座標計算（行列・中心線・多角形）
 js/settings.js        アプリの設定（localStorage）
 js/ui.js              ダイアログ・案内

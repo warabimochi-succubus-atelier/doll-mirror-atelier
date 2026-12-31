@@ -1,4 +1,4 @@
-// 画像の処理：輪郭（エッジ）の抽出、鮮明さ・照明の左右差の判定、メイク成分の抽出
+// 画像の処理：鮮明さ・照明の左右差の判定、メイク成分の抽出
 // 処理はすべて端末内で行う
 
 import { axis, sideOf, alongOf, bbox, clamp } from './geom.js';
@@ -10,7 +10,7 @@ export function canvas(w, h) {
 }
 const ctx2d = (c, opt) => c.getContext('2d', opt);
 
-/** 縮小した画像を作る（判定・輪郭の抽出は縮小した画像で行い、処理を軽くする） */
+/** 縮小した画像を作る（判定は縮小した画像で行い、処理を軽くする） */
 function shrink(src, maxSide, sx = 0, sy = 0, sw = src.width, sh = src.height) {
   const s = Math.min(1, maxSide / Math.max(sw, sh));
   const c = canvas(sw * s, sh * s);
@@ -21,107 +21,6 @@ function gray(img) {
   const d = img.data, g = new Float32Array(img.width * img.height);
   for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
   return g;
-}
-
-// ---------------- 輪郭（エッジ） ----------------
-
-/**
- * 画像の輪郭を白い線（透明な背景）の画像にする。前回の撮影画像の輪郭表示に使う
- * @returns {HTMLCanvasElement} 長辺 1280px 以下の画像（表示時に元の大きさへ引き伸ばす）
- */
-export function edgeMask(src) {
-  const c = shrink(src, 1280);
-  const w = c.width, h = c.height, cx = ctx2d(c, { willReadFrequently: true });
-  const img = cx.getImageData(0, 0, w, h);
-  let g = gray(img);
-  // 細かい模様（肌のきめ・ノイズ）を拾わないよう、軽くぼかしてから求める
-  g = blur3(g, w, h);
-  const mag = new Float32Array(w * h);
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const i = y * w + x;
-      const gx = -g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1] + g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1];
-      const gy = -g[i - w - 1] - 2 * g[i - w] - g[i - w + 1] + g[i + w - 1] + 2 * g[i + w] + g[i + w + 1];
-      mag[i] = Math.hypot(gx, gy);
-    }
-  }
-  // しきい値は画像ごとに決める（強い方から約 9% の画素を線にする）
-  const hist = new Uint32Array(256);
-  for (let i = 0; i < mag.length; i++) hist[Math.min(255, mag[i] >> 2)]++;
-  let acc = 0, t = 255;
-  const target = mag.length * 0.09;
-  for (; t > 0; t--) { acc += hist[t]; if (acc >= target) break; }
-  const lo = Math.max(24, t * 4), hi = lo * 1.8;
-  const d = img.data;
-  for (let i = 0, j = 0; j < mag.length; i += 4, j++) {
-    const a = clamp((mag[j] - lo) / (hi - lo), 0, 1);
-    d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = a * 255;
-  }
-  cx.putImageData(img, 0, 0);
-  return c;
-}
-function blur3(g, w, h) {
-  const o = new Float32Array(g.length);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let s = 0, n = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const xx = x + dx, yy = y + dy;
-        if (xx >= 0 && yy >= 0 && xx < w && yy < h) { s += g[yy * w + xx]; n++; }
-      }
-      o[y * w + x] = s / n;
-    }
-  }
-  return o;
-}
-/** 輪郭の白い線に色を付ける */
-export function tintEdges(mask, color, cache) {
-  if (cache && cache.mask === mask && cache.color === color) return cache.canvas;
-  const c = cache?.canvas && cache.canvas.width === mask.width && cache.canvas.height === mask.height ? cache.canvas : canvas(mask.width, mask.height);
-  const x = ctx2d(c);
-  x.globalCompositeOperation = 'copy'; x.drawImage(mask, 0, 0);
-  x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
-  x.globalCompositeOperation = 'source-over';
-  if (cache) Object.assign(cache, { mask, color, canvas: c });
-  return c;
-}
-
-// ---------------- 輪郭の線の色（自動） ----------------
-
-// 基本の線の色（水色）。ヘッドの色が水色に近く見分けにくい場合だけ、緑・ピンクのうち見分けやすいほうにする
-export const LINE_BASE = '#5cf2ff';
-const LINE_FALLBACK = ['#3dff6e', '#ff5ca8'];
-// 水色をやめる色の差の目安（CIELAB の色差 ΔE。ふつうの肌色では 45 前後以上になる）
-const LINE_MIN_DE = 40;
-
-/** sRGB（0〜255）→ CIELAB */
-function lab([r, g, b]) {
-  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-  const R = lin(r), G = lin(g), B = lin(b);
-  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
-  const x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047);
-  const y = f(0.2126 * R + 0.7152 * G + 0.0722 * B);
-  const z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
-  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
-}
-const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const deltaE = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-/**
- * 撮影画像のヘッドの範囲（rect。フレームガイドの楕円を囲む矩形）の平均の色から、輪郭の線の色を決める。
- * 基本は水色。ヘッドの色との差が小さい（水色・青系の肌など）場合は、緑・ピンクのうち差の大きいほう
- */
-export function lineColorFor(src, rect) {
-  const s = Math.min(1, 64 / Math.max(rect.w, rect.h));
-  const w = Math.max(1, Math.round(rect.w * s)), h = Math.max(1, Math.round(rect.h * s));
-  const c = canvas(w, h), x = ctx2d(c, { willReadFrequently: true });
-  x.drawImage(src, rect.x, rect.y, rect.w, rect.h, 0, 0, w, h);
-  const d = x.getImageData(0, 0, w, h).data;
-  const sum = [0, 0, 0];
-  for (let i = 0; i < d.length; i += 4) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; }
-  const n = d.length / 4, head = lab(sum.map((v) => v / n));
-  if (deltaE(lab(hexRgb(LINE_BASE)), head) >= LINE_MIN_DE) return LINE_BASE;
-  return LINE_FALLBACK.reduce((best, col) => (deltaE(lab(hexRgb(col)), head) > deltaE(lab(hexRgb(best)), head) ? col : best));
 }
 
 // ---------------- 鮮明さ（ピンぼけ・ブレ）・照明の左右差 ----------------

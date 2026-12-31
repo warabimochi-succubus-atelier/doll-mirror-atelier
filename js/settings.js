@@ -8,11 +8,11 @@ export const DEFAULTS = {
   angle: 0,        // 中心線の角度（度。時計回りが正）
   zoom: 2,         // ズーム倍率
   // カメラ画面の補助の ON / OFF
-  assist: { level: true, frame: true, light: true, sharp: true, center: true, edge: false },
+  assist: { level: true, frame: true, light: true, sharp: true, center: true, prev: false },
   frame: 0.6,      // フレームガイドの楕円の高さ（映像の高さに対する比率）
   delay: 1,        // 撮影時の待ち時間（秒）
   fps: 15,         // カメラの映像の1秒あたりのコマ数（15 / 30。少ないほど端末が熱くなりにくい）
-  edgeAlpha: 40,   // 前回の撮影画像の輪郭表示の透明度（%。0：不透明、100：完全に透明）
+  prevAlpha: 50,   // 前回の撮影画像（元の位置）の透明度（%。0：不透明、100：完全に透明）
   mirrorAlpha: 0,  // ミラーの透明度（%）
   draftAlpha: 50,  // 下書きの透明度（%）
   // 案内の表示済み
@@ -27,8 +27,8 @@ function load() {
     delete v.eyeY; delete v.spacing; delete v.guideZoom;
     // 輪郭の線の色は自動で決めるようになったため使わない
     delete v.lineColor;
-    // 輪郭のみ・白を透明の表示方法は廃止したため使わない
-    delete v.mirrorMode; delete v.draftMode;
+    // 輪郭の表示と、白を透明の表示方法は廃止したため使わない
+    delete v.mirrorMode; delete v.draftMode; delete v.edgeAlpha; delete v.assist?.edge;
     return { ...structuredClone(DEFAULTS), ...v, assist: { ...DEFAULTS.assist, ...(v.assist || {}) } };
   } catch {
     return structuredClone(DEFAULTS);
