@@ -217,6 +217,11 @@
               <div class="seg" id="d-target"><button data-v="draft">下書きを合わせる</button><button data-v="view">全体を拡大</button></div>
             </div>
             <div class="row">
+              <span class="lbl">表示する範囲</span>
+              <!-- 中心線を境に、片側の下書きだけを重ねる（左右は画面で見た左右） -->
+              <div class="seg" id="d-part"><button data-v="all">全体</button><button data-v="left">左半分</button><button data-v="right">右半分</button></div>
+            </div>
+            <div class="row">
               <span class="lbl">透明度</span>
               <input type="range" min="0" max="100" id="d-alpha" aria-label="下書きの透明度">
               <span class="val mono" id="d-alpha-v"></span>

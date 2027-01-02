@@ -31,8 +31,8 @@ const S = {
   face: { angle0: 0, hide: false, view: { s: 1, x: 0, y: 0 } }, // hide：重ねた画像を隠している（ボタンを押している間だけ）、view：顔位置設定の表示の拡大・移動（画面の座標）
   // 下書き。img：重ねる画像（Canvas）、t：位置（最初に描くときに決める）、zoom：t を決めたときのズーム倍率、
   // target：指で動かすもの（'draft'：下書き、'view'：全体を拡大）
-  // hide：隠している（ボタンを押している間だけ）
-  draft: { img: null, t: null, zoom: 1, target: 'draft', hide: false, view: { s: 1, x: 0, y: 0 } },
+  // part：表示する範囲（'all'：全体、'left'・'right'：中心線の画面左側・画面右側だけ）、hide：隠している（ボタンを押している間だけ）
+  draft: { img: null, t: null, zoom: 1, target: 'draft', part: 'all', hide: false, view: { s: 1, x: 0, y: 0 } },
   capturing: 0,      // 撮影（待ち時間）中の番号。画面を離れたら取りやめる
   // 仮置き画面
   view: null, before: false, mode: null, dirty: true,
@@ -428,6 +428,13 @@ function drawLive() {
   }
 }
 
+/** 描く範囲を、中心線の片側に限る（side：+1 画面右側、-1 画面左側）。M：中心線 ax の座標 → 画面の座標 */
+function clipSide(M, ax, side, L) {
+  ctx.beginPath();
+  G.halfPlane(ax, side, L).map((p) => G.ap(M, p)).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+  ctx.closePath(); ctx.clip();
+}
+
 /** 下書き：選んだ画像を、合わせた位置に半透明で重ねる。ズーム倍率を変えたら、撮影画像と同じく倍率の比で拡大・縮小する */
 function drawDraft(V, fw, fh) {
   const d = S.draft;
@@ -435,6 +442,7 @@ function drawDraft(V, fw, fh) {
   if (!d.t) { d.t = D.fit(d.img.width, d.img.height, fw, fh); d.zoom = cam.zoom; }
   if (d.hide) return;
   ctx.save();
+  if (d.part !== 'all') clipSide(V, G.axis(fw, fh, settings.angle), d.part === 'left' ? -1 : 1, Math.max(fw, fh) * 2);
   ctx.globalAlpha = 1 - settings.draftAlpha / 100;
   ctx.setTransform(...G.mul(V, D.matrix(d.t, d.img.width, d.img.height, fw, fh, cam.zoom / d.zoom)));
   ctx.drawImage(d.img, 0, 0);
@@ -496,9 +504,8 @@ function drawMirror(V, fw, fh) {
   const ax = G.axis(w, h, angle);
   // basis は重ねる側：'left' は画面右側を反転して画面左側へ、'right' はその逆
   const side = S.mirror.basis === 'left' ? -1 : 1;
-  const poly = G.halfPlane(ax, side, Math.max(w, h) * 2).map((p) => G.ap(Vc, p));
   ctx.save();
-  ctx.beginPath(); poly.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.closePath(); ctx.clip();
+  clipSide(Vc, ax, side, Math.max(w, h) * 2);
   ctx.globalAlpha = 1 - settings.mirrorAlpha / 100;
   ctx.setTransform(...G.mul(Vc, G.reflectM(ax)));
   paint();
@@ -813,6 +820,7 @@ function updateDraft() {
   $('#btn-draft-file').textContent = d.img ? '別の画像を選ぶ' : '画像を選ぶ';
   $('#btn-draft-file').classList.toggle('btn-primary', !d.img);
   setSeg('#d-target', d.target);
+  setSeg('#d-part', d.part);
   $('#d-alpha').value = settings.draftAlpha;
   $('#d-alpha-v').textContent = `${settings.draftAlpha}%`;
   S.dirty = true;
@@ -824,11 +832,12 @@ $('#draft-file').addEventListener('change', async (e) => {
   if (!file) return;
   let img;
   try { img = await D.loadImage(file); } catch { toast('画像を読み込めませんでした。別の画像を選んでください'); return; }
-  // 位置は合わせ直す。すぐ合わせられるよう、指で動かすものを下書きにする
-  Object.assign(S.draft, { img, t: null, target: 'draft' });
+  // 位置は合わせ直す。すぐ合わせられるよう、指で動かすものを下書きにし、全体を表示する
+  Object.assign(S.draft, { img, t: null, target: 'draft', part: 'all' });
   updateDraft();
 });
 $('#d-target').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { S.draft.target = v; updateDraft(); } });
+$('#d-part').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { S.draft.part = v; updateDraft(); } });
 holdButton($('#btn-draft-hide'), (v) => { S.draft.hide = v; });
 $('#d-alpha').addEventListener('input', (e) => { settings.draftAlpha = +e.target.value; save(); updateDraft(); });
 
